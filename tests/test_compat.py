@@ -56,7 +56,7 @@ async def test_multiple_self_mentions(setup, prefix, segments):
     cleaned = result["modified_kwargs"]["message"]["processed_plain_text"]
     assert cleaned == "/绑定 Hero#123"
     assert result["modified_kwargs"]["message"]["raw_message"] == msg["raw_message"]
-    # The Command RPC may still carry the original display text in MaiBot 1.4.7.
+    # The Command RPC may still carry the original display text in MaiBot 1.4.x.
     await plugin.command(
         stream_id="s1",
         platform="qq",

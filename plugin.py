@@ -1,4 +1,4 @@
-"""Overstats plugin for MaiBot 1.3.16 through 1.4.7 (SDK 2.16+).
+"""Overstats plugin for MaiBot 1.3.16 through 1.4.10 (SDK 2.16+).
 
 Original feature/API mapping: Zzzzzzouhang/astrbot_plugin_overstats (AGPL-3.0).
 Port: 2026-11-05. All backend deployment/management code is intentionally absent.

@@ -1,5 +1,24 @@
 # 本地验证记录
 
+## 1.1.5 · 2026-12-10 · MaiBot 1.4.10
+
+GitHub 官方 latest 正式版为 [v1.4.10](https://github.com/Mai-with-u/MaiBot/releases/tag/v1.4.10)，发布时间为北京时间 2026-12-07 22:39:15，对应源码提交 `7be744c3a5fed7339e7db9933aca38a8262c4721`，要求 SDK >= 2.23.0；官方最新正式版 SDK 为 [v2.24.0](https://github.com/Mai-with-u/maibot-plugin-sdk/releases/tag/v2.24.0)，发布时间为北京时间 2026-12-09 11:01:30，对应源码提交 `e16b9d80fc5a173a6c5a1d8f78ad6d60604da31f`。
+
+**结果：MaiBot 1.4.10 + SDK 2.24.0 与 MaiBot 1.4.7 + SDK 2.23.0 均 61 项通过，旧 SDK 2.16.0 回归 54 项通过 / 7 项 Host 检查跳过；Ruff（`E,F,W`，忽略 `E501`）、编译与 Git 空白检查通过。**
+
+| 环境 | 验证内容 | 结果 |
+| --- | --- | --- |
+| Windows / Python 3.13.5 / SDK 2.24.0 / aiohttp 3.14.5 / Pydantic 2.14.4 | 完整插件回归及真实 MaiBot 1.4.10 加载、注册、Hook 改写契约、停止流程 | 61 项通过 |
+| Windows / Python 3.13.5 / SDK 2.23.0 / aiohttp 3.14.5 / Pydantic 2.14.4 | 完整插件回归及真实 MaiBot 1.4.7 加载、注册、停止流程 | 61 项通过 |
+| Windows / Python 3.13.5 / SDK 2.16.0 / aiohttp 3.13.2 / Pydantic 2.12.4 | 旧 SDK 的配置、原绑定数据、HTTP 与消息发送接口 | 54 项通过，7 项 Host 专用检查跳过 |
+
+在 1.1.4 验证项基础上，本次针对 MaiBot 1.4.10 变更补充验证：
+
+- 清单在 Host `1.3.16`、`1.4.7`、`1.4.10` 版本值下均零错误、零警告通过真实 `ManifestValidator` 校验。
+- 真实 `ComponentRegistry.has_enabled_hook_handler("chat.receive.after_process")` 在注册、禁用插件与重新启用插件后的预排序缓存刷新行为正常。
+- 对齐 MaiBot 1.4.10 的 `chat.receive.after_process` 无二进制序列化（`include_binary_data=False`）与 `HookDispatchResult.modified` 改写判定：普通消息不返回 `modified_kwargs`；命中艾特指令时改写正文、保留 `raw_message`，经官方 `get_command_text` 与 `ComponentRegistry.find_command_by_text` 正确路由至 `local.overstats`。
+- 以上仍为本地兼容与模拟服务验证；真实 QQ 收发图片、实际部署的 Overstats 后端接口与真实 AI 分析需部署后验收。
+
 ## 1.1.4 · 2026-11-20 · MaiBot 1.4.7
 
 GitHub 官方 latest 正式版为 [v1.4.7](https://github.com/Mai-with-u/MaiBot/releases/tag/v1.4.7)，发布时间为北京时间 2026-11-19 01:15:12。对应源码提交 `b7f36825463413c47e61d44fe8a93427f6fe5a6f`，要求 SDK >= 2.23.0。

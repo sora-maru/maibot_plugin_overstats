@@ -1,6 +1,6 @@
 """Optional tests against unmodified MaiBot source, not a simulated Host.
 
-Set MAIBOT_TEST_SOURCE to a MaiBot 1.4.7 checkout. No bot credentials, QQ
+Set MAIBOT_TEST_SOURCE to a MaiBot 1.4.10 checkout. No bot credentials, QQ
 connection or live Overstats backend are needed. The SDK send RPC is simulated.
 """
 
@@ -89,7 +89,7 @@ def validator(host, host_version=None):
     )
 
 
-@pytest.mark.parametrize("version", ["1.3.16", "1.4.7"])
+@pytest.mark.parametrize("version", ["1.3.16", "1.4.7", "1.4.10"])
 def test_manifest_with_real_host_validator(host, version):
     check = validator(host, version)
     manifest = check.load_from_plugin_path(ROOT)
@@ -103,6 +103,7 @@ async def test_real_host_loader_and_hook_registration(host):
     check = validator(host)
     manifest = check.load_from_plugin_path(ROOT)
     assert manifest is not None, check.errors
+    assert not check.errors and not check.warnings
     loader = host.Loader(host_version=host.version)
     meta = loader.load_candidate(manifest.id, (ROOT, manifest, ROOT / "plugin.py"))
     assert meta is not None
@@ -135,6 +136,84 @@ async def test_real_host_loader_and_hook_registration(host):
         assert match is not None
         assert match[0].plugin_id == "local.overstats"
     assert registry.find_command_by_text("日常聊天中提到今日总结") is None
+    if hasattr(registry, "has_enabled_hook_handler"):
+        assert registry.has_enabled_hook_handler("chat.receive.after_process") is True
+        assert registry.toggle_plugin_status("local.overstats", False) == 2
+        assert registry.has_enabled_hook_handler("chat.receive.after_process") is False
+        assert registry.toggle_plugin_status("local.overstats", True) == 2
+        assert registry.has_enabled_hook_handler("chat.receive.after_process") is True
+
+
+@pytest.mark.asyncio
+async def test_host_after_process_hook_mutation_contract(setup, host):
+    plugin, calls, sends = setup
+
+    class At:
+        def __init__(self, target, name):
+            self.target_user_id = target
+            self.target_user_nickname = name
+            self.target_user_cardname = ""
+
+    class Text:
+        def __init__(self, text):
+            self.text = text
+
+    native = source_function(
+        host.root / "src/chat/message_receive/message.py",
+        "get_command_text",
+        {"AtComponent": At, "TextComponent": Text},
+    )
+    check = validator(host)
+    manifest = check.load_from_plugin_path(ROOT)
+    assert manifest is not None, check.errors
+    loader = host.Loader(host_version=host.version)
+    meta = loader.load_candidate(manifest.id, (ROOT, manifest, ROOT / "plugin.py"))
+    meta.instance = plugin
+    runner = host.Runner.__new__(host.Runner)
+    declaration = await runner._build_plugin_registration_payload(meta)
+    registry = host.Registry()
+    registry.register_plugin_components(
+        "local.overstats", declaration.model_dump()["components"]
+    )
+
+    # MaiBot 1.4.10 serializes chat.receive.after_process with include_binary_data=False
+    # and only deserializes when modified_kwargs differs from the input kwargs.
+    plain_chat = payload(
+        "普通聊天 [图片]",
+        [
+            {"type": "text", "data": "普通聊天 "},
+            {"type": "image", "content": "[图片]", "hash": "abc123"},
+        ],
+    )
+    unchanged = await plugin.shortcuts(message=plain_chat)
+    assert unchanged == {"action": "continue"}
+    assert "modified_kwargs" not in unchanged
+
+    mention_msg = payload(
+        "@Bot 绑定 Hero#123",
+        [at("bot-1"), {"type": "text", "data": " 绑定 Hero#123"}],
+    )
+    rewritten_result = await plugin.shortcuts(message=mention_msg)
+    assert rewritten_result["action"] == "continue"
+    modified_message = rewritten_result["modified_kwargs"]["message"]
+    assert modified_message != mention_msg
+    assert modified_message["processed_plain_text"] == "绑定 Hero#123"
+    assert modified_message["raw_message"] == mention_msg["raw_message"]
+
+    # After Host applies modified_kwargs, get_command_text keeps the rewritten command.
+    mutated_session = SimpleNamespace(
+        processed_plain_text=modified_message["processed_plain_text"],
+        account_id=modified_message["account_id"],
+        raw_message=SimpleNamespace(
+            components=[At("bot-1", "Bot"), Text(" 绑定 Hero#123")]
+        ),
+    )
+    command_text = native(mutated_session)
+    assert command_text == "绑定 Hero#123"
+    match = registry.find_command_by_text(command_text)
+    assert match is not None
+    assert match[0].plugin_id == "local.overstats"
+    assert not calls and not sends
 
 
 @pytest.mark.asyncio
