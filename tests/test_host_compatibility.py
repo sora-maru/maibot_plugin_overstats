@@ -1,6 +1,6 @@
 """Optional tests against unmodified MaiBot source, not a simulated Host.
 
-Set MAIBOT_TEST_SOURCE to a MaiBot 1.4.10 checkout. No bot credentials, QQ
+Set MAIBOT_TEST_SOURCE to a MaiBot 1.5.0 checkout. No bot credentials, QQ
 connection or live Overstats backend are needed. The SDK send RPC is simulated.
 """
 
@@ -89,7 +89,7 @@ def validator(host, host_version=None):
     )
 
 
-@pytest.mark.parametrize("version", ["1.3.16", "1.4.7", "1.4.10"])
+@pytest.mark.parametrize("version", ["1.3.16", "1.4.7", "1.4.10", "1.5.0", "1.5.1"])
 def test_manifest_with_real_host_validator(host, version):
     check = validator(host, version)
     manifest = check.load_from_plugin_path(ROOT)
@@ -108,8 +108,14 @@ async def test_real_host_loader_and_hook_registration(host):
     meta = loader.load_candidate(manifest.id, (ROOT, manifest, ROOT / "plugin.py"))
     assert meta is not None
     instance = meta.instance
-    instance.set_plugin_config(instance.build_default_config())
+    default_config = instance.build_default_config()
+    instance.set_plugin_config(default_config)
     assert instance.config.backend.api_url.endswith("/api/v2")
+    plugin_enabled = importlib.import_module("src.plugin_runtime.runner.plugin_enabled")
+    if hasattr(plugin_enabled, "is_plugin_config_enabled"):
+        assert plugin_enabled.is_plugin_config_enabled(default_config) is True
+        disabled = {**default_config, "plugin": {**default_config["plugin"], "enabled": False}}
+        assert plugin_enabled.is_plugin_config_enabled(disabled) is False
     runner = host.Runner.__new__(host.Runner)
     declaration = await runner._build_plugin_registration_payload(meta)
     specs = host.HookSpecRegistry()

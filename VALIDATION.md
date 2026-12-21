@@ -1,5 +1,25 @@
 # 本地验证记录
 
+## 1.1.6 · 2026-12-21 · MaiBot 1.5.0
+
+GitHub 官方 latest 正式版为 [v1.5.0](https://github.com/Mai-with-u/MaiBot/releases/tag/v1.5.0)，发布时间为北京时间 2026-12-20 19:41:15，对应源码提交 `63208b6c22e29d8a2918e9624ab1ee3222bbcee7`，要求 `maibot-plugin-sdk>=2.24.0`、`aiohttp>=3.14.3`；官方最新正式版 SDK 为 [v2.24.0](https://github.com/Mai-with-u/maibot-plugin-sdk/releases/tag/v2.24.0)（提交 `e16b9d80fc5a173a6c5a1d8f78ad6d60604da31f`）。
+
+**结果：MaiBot 1.5.0 + SDK 2.24.0 与 MaiBot 1.4.10 + SDK 2.24.0 均 63 项通过，旧 SDK 2.16.0 回归 54 项通过 / 9 项 Host 检查跳过；Ruff（`E,F,W`，忽略 `E501`）、`py_compile` 与 `git diff --check` 全部通过。**
+
+| 环境 | 验证内容 | 结果 |
+| --- | --- | --- |
+| Windows / Python 3.13.5 / SDK 2.24.0 / aiohttp 3.14.5 / Pydantic 2.14.4 | 完整插件回归及真实 MaiBot 1.5.0 清单校验、加载、配置启用判定、Hook 改写契约、注册、停止流程 | 63 项通过 |
+| Windows / Python 3.13.5 / SDK 2.24.0 / aiohttp 3.14.5 / Pydantic 2.14.4 | 完整插件回归及真实 MaiBot 1.4.10 兼容回归 | 63 项通过 |
+| Windows / Python 3.13.5 / SDK 2.16.0 / aiohttp 3.13.2 / Pydantic 2.12.4 | 旧 SDK 的配置、中文标签、原绑定数据、HTTP 与消息发送接口 | 54 项通过，9 项 Host 专用检查跳过 |
+
+本次针对 MaiBot `v1.4.11` / `v1.5.0` 的核查与补充验证：
+
+- 清单在 Host `1.3.16`、`1.4.7`、`1.4.10`、`1.5.0`、`1.5.1` 版本值下均零错误、零警告通过真实 `ManifestValidator` 校验；`aiohttp>=3.9,<4` 依赖约束与 Host `aiohttp>=3.14.3` 重叠且当前 `3.14.5` 无弃用警告。
+- 核对 MaiBot 1.5.0 `capabilities/core.py` 与 `capabilities/registry.py`：`send.text` 与 `send.image` 参数及默认布尔返回值语义保持兼容（新增 `post_delivery_errors` 仅在 `return_details=True` 返回）。
+- 验证 MaiBot 1.5.0 `plugin_enabled.is_plugin_config_enabled` 对本插件默认配置与禁用配置的解析、真实 `PluginLoader` / `PluginRunner._build_plugin_registration_payload` 注册载荷与 `ComponentRegistry.has_enabled_hook_handler` 缓存刷新。
+- 保留全中文配置分区、字段名、描述及原有 TOML 键名、`config_version = "1.0.0"` 与 `local.overstats` 数据目录。
+- **未在真实运行环境验证的路径**：尚未启动完整 MaiBot 1.5.0 进程、SnowLuma / QQ 适配器（`v1.3.3`）收发图片或连接实际部署的 Overstats 后端与真实 AI 分析服务，仍需部署后端到端验收。
+
 ## 1.1.5 · 2026-12-10 · MaiBot 1.4.10
 
 GitHub 官方 latest 正式版为 [v1.4.10](https://github.com/Mai-with-u/MaiBot/releases/tag/v1.4.10)，发布时间为北京时间 2026-12-07 22:39:15，对应源码提交 `7be744c3a5fed7339e7db9933aca38a8262c4721`，要求 SDK >= 2.23.0；官方最新正式版 SDK 为 [v2.24.0](https://github.com/Mai-with-u/maibot-plugin-sdk/releases/tag/v2.24.0)，发布时间为北京时间 2026-12-09 11:01:30，对应源码提交 `e16b9d80fc5a173a6c5a1d8f78ad6d60604da31f`。
