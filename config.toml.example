@@ -73,6 +73,8 @@ cache_minutes = 30
 max_cache_mb = 100
 # 保存图片到本地以便补取：关闭后直接发送内存中的图片，减少磁盘写入，但新图片无法用 /获取图片 补取。
 save_image_locally = true
+# 多图使用合并转发：默认关闭；失败时自动回退逐张发送。
+forward_multi_image = false
 
 # 管理员、白名单与访问范围
 [access]

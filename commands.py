@@ -50,6 +50,10 @@ ALIASES = {
     "获取图片": ("取图", "ow取图", "ow获取图片"),
 }
 LOOKUP = {alias: cmd for cmd, aliases in ALIASES.items() for alias in (cmd, *aliases)}
+
+
+class CommandSyntaxError(ValueError):
+    pass
 NAMES = "|".join(re.escape(s) for s in sorted(LOOKUP, key=len, reverse=True))
 COMMAND_PATTERN = rf"^[/／]?(?P<command>{NAMES})(?:\s+(?P<args>[\s\S]*))?\s*$"
 DIRECT_PATTERN = rf"^(?P<command>{NAMES})(?:\s+(?P<args>[\s\S]*))?\s*$"
@@ -103,16 +107,20 @@ def parse(text: str, direct: bool = False) -> tuple[str, list[str]] | None:
     match = re.fullmatch(DIRECT_PATTERN if direct else COMMAND_PATTERN, text.strip())
     if not match:
         return None
-    try:
-        args = shlex.split(match.group("args") or "")
-    except ValueError as exc:
-        raise ValueError("参数引号未闭合，请检查输入") from exc
+    raw_args = match.group("args") or ""
+    if LOOKUP[match.group("command")] == "ow百科":
+        args = raw_args.split()
+    else:
+        try:
+            args = shlex.split(raw_args)
+        except ValueError as exc:
+            raise CommandSyntaxError("参数引号未闭合，请检查输入") from exc
     return LOOKUP[match.group("command")], [s.replace("＃", "#") for s in args]
 
 
 def tag(value: str) -> str:
     if not BATTLETAG.fullmatch(value):
-        raise ValueError("战网ID格式错误，示例：Player#12345（严格区分大小写）")
+        raise CommandSyntaxError("战网ID格式错误，示例：Player#12345（严格区分大小写）")
     return value.replace("＃", "#")
 
 
@@ -162,7 +170,7 @@ def build_query(
 
     def player() -> str:
         if len(ids) > 1 or words:
-            raise ValueError("参数有误，请使用战网ID、模式或数字参数；/owhelp 查看用法")
+            raise CommandSyntaxError("参数有误，请使用战网ID、模式或数字参数；/owhelp 查看用法")
         value = ids[0] if ids else bound
         if not value:
             raise ValueError("请先 /绑定 Player#12345，或在指令后指定战网ID")
@@ -179,7 +187,7 @@ def build_query(
         if numbers and cmd == "赛季总结":
             payload["season"] = numbers[0]
         elif numbers:
-            raise ValueError("该总结不需要数字参数")
+            raise CommandSyntaxError("该总结不需要数字参数")
         return Query(
             f"/dashen-summary/{scopes[cmd]}/image",
             payload,
@@ -196,7 +204,7 @@ def build_query(
     if cmd == "单局详细":
         index = numbers[0] if numbers else 1
         if not 1 <= index <= 20:
-            raise ValueError("单局序号须为 1~20（1 为最近一局）")
+            raise CommandSyntaxError("单局序号须为 1~20（1 为最近一局）")
         return Query(
             "/dashen-match/detail/replies",
             {
@@ -217,12 +225,12 @@ def build_query(
         if len(numbers) > 1:
             payload["end_season"] = numbers[1]
             if numbers[1] < numbers[0]:
-                raise ValueError("终止赛季不能早于起始赛季")
+                raise CommandSyntaxError("终止赛季不能早于起始赛季")
         return Query("/dashen-rank-history/image", payload)
     if cmd == "同玩查询" or cmd == "英雄对比":
         players = ids if len(ids) == 2 else [bound, *ids]
         if len(players) != 2 or not all(players):
-            raise ValueError("请提供两个战网ID，或绑定后提供对方ID")
+            raise CommandSyntaxError("请提供两个战网ID，或绑定后提供对方ID")
         if cmd == "同玩查询":
             return Query(
                 "/dashen-sameplay/image",
@@ -238,7 +246,7 @@ def build_query(
         payload = {"bnet_id": player(), "include_previous_season": True}
         if numbers:
             if not 3 <= numbers[0] <= 12:
-                raise ValueError("强度查询局数须为 3~12")
+                raise CommandSyntaxError("强度查询局数须为 3~12")
             payload["limit"] = numbers[0]
         kind = "quick" if cmd == "快速强度" else "competitive"
         return Query(f"/dashen-{kind}-strength/image", payload)
@@ -253,7 +261,7 @@ def build_query(
         return Query("/dashen-hero-treemap/image", payload)
     if cmd == "威能":
         if not positional:
-            raise ValueError("用法：/威能 安娜")
+            raise CommandSyntaxError("用法：/威能 安娜")
         return Query("/ow-hero-perk/image", {"hero": " ".join(positional)})
     if cmd in {"ow英雄", "获取段位分布", "banpick"}:
         payload = {
@@ -263,7 +271,7 @@ def build_query(
         }
         if cmd == "ow英雄":
             if not positional:
-                raise ValueError("用法：/ow英雄 安娜 [快速/竞技] [段位]")
+                raise CommandSyntaxError("用法：/ow英雄 安娜 [快速/竞技] [段位]")
             payload["hero"] = " ".join(positional)
         return Query("/ow-hero-pick-rate/image", payload)
     if cmd in {"商店", "皮肤搜索", "ow赛事"}:
@@ -274,11 +282,11 @@ def build_query(
         if cmd == "ow活动":
             kind = "big"
         if kind not in {"latest", "small", "big"}:
-            raise ValueError("更新类型支持 latest / small / big")
+            raise CommandSyntaxError("更新类型支持 latest / small / big")
         return Query("/patch-notes/image", {"patch_kind": kind})
     if cmd in {"省榜", "绝活榜"}:
         if len(positional) < 2:
-            raise ValueError("用法：/省榜 北京 tank 或 /绝活榜 北京 安娜 [开放]")
+            raise CommandSyntaxError("用法：/省榜 北京 tank 或 /绝活榜 北京 安娜 [开放]")
         province, target = positional[:2]
         if cmd == "省榜":
             target = {
@@ -290,7 +298,7 @@ def build_query(
                 "开放": "open",
             }.get(target, target)
             if target not in {"tank", "dps", "healer", "open"}:
-                raise ValueError("位置支持 tank / dps / healer / open")
+                raise CommandSyntaxError("位置支持 tank / dps / healer / open")
             return Query(
                 "/dashen-rank-leaderboard/image", {"province": province, "role": target}
             )
@@ -304,7 +312,7 @@ def build_query(
         )
     if cmd == "ow百科":
         if not positional:
-            raise ValueError("用法：/ow百科 安娜 [问题]")
+            raise CommandSyntaxError("用法：/ow百科 安娜 [问题]")
         payload = {"hero": positional[0]}
         if len(positional) > 1:
             payload["question"] = " ".join(positional[1:])
@@ -320,11 +328,11 @@ def build_query(
             raise ValueError("还没有查询记录，请先绑定并发起查询")
         if not cached and cmd == "开庭":
             if not numbers or not 1 <= numbers[0] <= 20:
-                raise ValueError("用法：/开庭 1 [战网ID]（序号 1~20）")
+                raise CommandSyntaxError("用法：/开庭 1 [战网ID]（序号 1~20）")
             payload["index"] = numbers[0] - 1
         if not cached and cmd == "是区吗" and numbers:
             if not 1 <= numbers[0] <= 25:
-                raise ValueError("是区吗局数须为 1~25")
+                raise CommandSyntaxError("是区吗局数须为 1~25")
             payload["match_count"] = numbers[0]
         return Query(
             "/dashen-shiqu/image"
@@ -333,4 +341,4 @@ def build_query(
             payload,
             timeout=1800,
         )
-    raise ValueError("未识别的查询；/owhelp 查看指令")
+    raise CommandSyntaxError("未识别的查询；/owhelp 查看指令")

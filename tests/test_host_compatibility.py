@@ -118,6 +118,13 @@ async def test_real_host_loader_and_hook_registration(host):
         assert plugin_enabled.is_plugin_config_enabled(disabled) is False
     runner = host.Runner.__new__(host.Runner)
     declaration = await runner._build_plugin_registration_payload(meta)
+    assert declaration.webui is not None
+    webui_loader = importlib.import_module("src.plugin_runtime.webui_schema")
+    loaded_webui = webui_loader.load_webui_extension(str(ROOT))
+    assert loaded_webui is not None
+    api_components = {item["name"] for item in declaration.model_dump()["components"] if item["component_type"] == "API"}
+    referenced_apis = {binding.api for page in declaration.webui.pages for binding in [*page.queries.values(), *page.actions.values()]}
+    assert referenced_apis <= api_components
     specs = host.HookSpecRegistry()
     schema = importlib.import_module("src.plugin_runtime.hook_schema_utils")
     register = source_function(
@@ -129,14 +136,11 @@ async def test_real_host_loader_and_hook_registration(host):
     registry = host.Registry(hook_spec_registry=specs)
     assert (
         registry.register_plugin_components(
-            meta.plugin_id, declaration.model_dump()["components"]
+            meta.plugin_id, [item for item in declaration.model_dump()["components"] if item["component_type"] != "API"]
         )
         == 2
     )
-    assert meta.component_handlers == {
-        "overstats": "command",
-        "overstats_shortcuts": "shortcuts",
-    }
+    assert {"overstats", "overstats_shortcuts"} <= set(meta.component_handlers)
     for text in ("绑定 Hero#123", "/绑定 Hero#123", "今日总结", "单局详细 1"):
         match = registry.find_command_by_text(text)
         assert match is not None
@@ -179,7 +183,7 @@ async def test_host_after_process_hook_mutation_contract(setup, host):
     declaration = await runner._build_plugin_registration_payload(meta)
     registry = host.Registry()
     registry.register_plugin_components(
-        "local.overstats", declaration.model_dump()["components"]
+        "local.overstats", [item for item in declaration.model_dump()["components"] if item["component_type"] != "API"]
     )
 
     # MaiBot 1.4.10 serializes chat.receive.after_process with include_binary_data=False
@@ -264,7 +268,7 @@ async def test_host_native_mention_matching_and_plugin_rpc(setup, host):
     runner = host.Runner.__new__(host.Runner)
     declaration = await runner._build_plugin_registration_payload(meta)
     registry.register_plugin_components(
-        "local.overstats", declaration.model_dump()["components"]
+        "local.overstats", [item for item in declaration.model_dump()["components"] if item["component_type"] != "API"]
     )
     _, groups = registry.find_command_by_text(normalized)
     original = payload(

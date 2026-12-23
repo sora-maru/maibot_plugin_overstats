@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "id": "local.overstats",
   "name": "Overstats 守望先锋查询",
-  "version": "1.1.6",
+  "version": "1.2.0",
   "description": "守望先锋战绩查询：支持账号绑定、战绩总结、单局详情、英雄数据、排行榜和 AI 趣味分析。",
   "author": {
     "name": "sora-maru; original by Zzzzzzouhang",
@@ -31,7 +31,8 @@
   ],
   "capabilities": [
     "send.text",
-    "send.image"
+    "send.image",
+    "send.forward"
   ],
   "i18n": {
     "default_locale": "zh-CN",

@@ -1,0 +1,40 @@
+name: Release
+on:
+  push:
+    tags: ['[0-9]*.[0-9]*.[0-9]*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt -r tests/requirements.txt ruff
+      - run: python -c "import json,re,os; tag=os.environ['GITHUB_REF_NAME']; version=json.load(open('_manifest.json',encoding='utf8'))['version']; assert re.fullmatch(r'[0-9]+\\.[0-9]+\\.[0-9]+',tag) and tag == version"
+      - run: pytest -q
+      - run: ruff check --isolated --select E,F,W --ignore E501 .
+      - name: Package
+        run: |
+          python - <<'PY'
+          import pathlib, subprocess, zipfile, os
+          version = os.environ['GITHUB_REF_NAME']
+          archive = pathlib.Path(f'maibot_plugin_overstats-{version}.zip')
+          files = []
+          for raw in subprocess.check_output(['git','ls-files'], text=True).splitlines():
+              if raw.startswith('.github/') or raw.endswith(('.toml','.env')) or 'state.json' in raw or 'secret' in raw.lower():
+                  continue
+              files.append((raw, pathlib.Path(raw)))
+          with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as output:
+              for name, path in files:
+                  output.write(path, pathlib.PurePosixPath('maibot_plugin_overstats', name))
+          with zipfile.ZipFile(archive) as check:
+              assert check.testzip() is None
+          PY
+      - name: Package checksum
+        run: sha256sum "maibot_plugin_overstats-$GITHUB_REF_NAME.zip" > "maibot_plugin_overstats-$GITHUB_REF_NAME.zip.sha256"
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: maibot_plugin_overstats-*.zip*

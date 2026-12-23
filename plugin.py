@@ -17,12 +17,12 @@ import time
 import uuid
 
 import aiohttp
-from maibot_sdk import Command, HookHandler, MaiBotPlugin
+from maibot_sdk import API, Command, HookHandler, MaiBotPlugin
 
 from .client import BackendError, OverstatsClient, normalize_url
 from .config import OverstatsConfig
 from .mentions import strip_bot_mention
-from .commands import ALIASES, BATTLETAG, COMMAND_PATTERN, HELP, build_query, parse, tag
+from .commands import ALIASES, BATTLETAG, COMMAND_PATTERN, HELP, CommandSyntaxError, build_query, parse, tag
 from .state import StateStore
 
 logger = logging.getLogger(__name__)
@@ -223,15 +223,16 @@ class OverstatsPlugin(MaiBotPlugin):
         if not self._allowed(sender):
             return True, "", 2
         text = str(kwargs.get("text") or "")
-        text, _ = strip_bot_mention(
+        text, mentioned = strip_bot_mention(
             text, kwargs.get("message") or {}, self.config.chat.nickname
         )
         # Supported hosts supply both original display text and named regex groups.
         groups = kwargs.get("matched_groups") or {}
         if not text and groups.get("command"):
             text = "/" + groups["command"] + " " + str(groups.get("args") or "")
-        await self._dispatch(sender, text)
-        return True, "", 2
+        explicit = mentioned or text.lstrip().startswith(("/", "／"))
+        handled = await self._dispatch(sender, text, explicit=explicit)
+        return True, "", 2 if handled is not False else 0
 
     @HookHandler(
         "chat.receive.after_process",
@@ -290,17 +291,11 @@ class OverstatsPlugin(MaiBotPlugin):
         updated["processed_plain_text"] = rewritten
         return {"action": "continue", "modified_kwargs": {"message": updated}}
 
-    @staticmethod
-    def _direct_pattern():
-        from .commands import DIRECT_PATTERN
-
-        return DIRECT_PATTERN
-
-    async def _dispatch(self, sender: Sender, text: str):
+    async def _dispatch(self, sender: Sender, text: str, explicit: bool = False):
         try:
             parsed = parse(text)
             if not parsed:
-                return
+                return False
             cmd, args = parsed
             if cmd in {"owhelp", "所有指令"}:
                 content = (
@@ -315,7 +310,7 @@ class OverstatsPlugin(MaiBotPlugin):
             if cmd in {"绑定", "解绑", "我的绑定"}:
                 if cmd == "绑定":
                     if len(args) != 1:
-                        raise ValueError("用法：/绑定 Player#12345")
+                        raise CommandSyntaxError("用法：/绑定 Player#12345")
                     value = tag(args[0])
                     await self.store.put("bindings", sender.key, value)
                     await self._text(sender, f"已绑定战网账号：{value}")
@@ -361,7 +356,7 @@ class OverstatsPlugin(MaiBotPlugin):
                 if not self._admin(sender):
                     raise ValueError("维护命令需要插件管理员权限")
                 if not args:
-                    raise ValueError("用法：/维护 内容 或 /维护 取消")
+                    raise CommandSyntaxError("用法：/维护 内容 或 /维护 取消")
                 content = "" if args == ["取消"] else " ".join(args)
                 await self.store.put("maintenance", None, content)
                 await self._text(
@@ -436,7 +431,10 @@ class OverstatsPlugin(MaiBotPlugin):
             )
             self._start(sender, self._query(sender, cmd, query), cmd=cmd)
         except (ValueError, BackendError) as exc:
+            if isinstance(exc, CommandSyntaxError) and not explicit:
+                return False
             await self._text(sender, "❌ " + str(exc))
+            return True
 
     def _start(self, sender: Sender, work, cmd=""):
         # Reserve slots synchronously, before creating the task, to avoid admission races.
@@ -615,8 +613,83 @@ class OverstatsPlugin(MaiBotPlugin):
                 time.time() + 300,
             )
 
+    @API("overstats_webui_summary", description="读取插件状态概览", version="1")
+    async def webui_summary(self):
+        backend = self.config.backend
+        routes = f"是区吗：{self._select_client(Sender('', '', ''), '是区吗').base_url}；管理员/白名单：{normalize_url(backend.privileged_backend_url) if backend.privileged_backend_enabled and backend.privileged_backend_url else normalize_url(backend.api_url)}"
+        pools = "；".join(f"{name} {count}" for name, count in self.pools.items())
+        return {"enabled": "已启用" if self.config.plugin.enabled else "已停用", "active": sum(self.active.values()), "bindings": len(self.store.data["bindings"]), "pools": pools, "maintenance": self.store.data["maintenance"] or "未开启", "routes": routes}
+
+    @API("overstats_webui_health", description="探测全部后端节点", version="1")
+    async def webui_health(self):
+        return {"nodes": await self._probe_nodes()}
+
+    @API("overstats_webui_users", description="读取绑定冷却与锐评数据", version="1")
+    async def webui_users(self, keyword: str = ""):
+        keyword = keyword.strip().lower()
+        rows = []
+        now = time.time()
+        for user, player in self.store.data["bindings"].items():
+            if keyword and keyword not in f"{user} {player}".lower():
+                continue
+            remaining = max(
+                0,
+                *(
+                    int(self.store.data["cooldowns"].get(user + ":" + command, 0) - now)
+                    for command in ("是区吗", "开庭")
+                ),
+            )
+            rows.append({"user": user, "player": player, "cooldown": f"{remaining} 秒" if remaining else "无", "reviews": self.store.data["review_usage"].get(user, {}).get("count", 0)})
+        return {"users": rows}
+
+    @API("overstats_webui_set_maintenance", description="设置维护公告", version="1")
+    async def webui_set_maintenance(self, text: str):
+        await self.store.put("maintenance", None, text.strip())
+        return {"maintenance": self.store.data["maintenance"]}
+
+    @API("overstats_webui_close_maintenance", description="关闭维护模式", version="1")
+    async def webui_close_maintenance(self):
+        await self.store.put("maintenance", None, "")
+        return {"maintenance": ""}
+
+    @API("overstats_webui_reset_cooldown", description="重置指定用户 AI 冷却", version="1")
+    async def webui_reset_cooldown(self, user: str):
+        for key in (user + ":是区吗", user + ":开庭"):
+            await self.store.put("cooldowns", key, None)
+        return {"reset": user}
+
+    @API("overstats_webui_reset_review", description="重置指定用户今日锐评次数", version="1")
+    async def webui_reset_review(self, user: str):
+        await self.store.put("review_usage", user, None)
+        return {"reset": user}
+
+    async def _probe_nodes(self):
+        backend = self.config.backend
+        routes = (("主地址", backend.api_url), ("第二地址", backend.api_url_2), ("第三地址", backend.api_url_3), ("管理员/白名单", backend.privileged_backend_url))
+        nodes = {}
+        for role, address in routes:
+            if address.strip():
+                nodes.setdefault(normalize_url(address), []).append(role)
+        results = []
+        for address, roles in nodes.items():
+            try:
+                detail, status = await self.clients[address].health(), "正常"
+            except Exception as exc:
+                detail, status = str(exc)[:300], "失败"
+            results.append({"roles": "/".join(roles), "address": address, "status": status, "detail": detail})
+        return results
+
     async def _health(self, sender):
-        await self._text(sender, "Overstats /healthz：\n" + await self.client.health())
+        nodes = await self._probe_nodes()
+        lines = ["Overstats /healthz："]
+        lines.extend(
+            f"{node['roles']} {node['status']} {node['address']}"
+            + (f"：{node['detail']}" if node["status"] == "失败" else "")
+            for node in nodes
+        )
+        lines.append(f"是区吗命中：{self._select_client(sender, '是区吗').base_url}")
+        lines.append(f"管理员/白名单命中：{self._select_client(sender, 'ow连接测试').base_url}")
+        await self._text(sender, "\n".join(lines))
 
     async def _replies(self, sender, replies, cache=False):
         images = []
@@ -649,6 +722,8 @@ class OverstatsPlugin(MaiBotPlugin):
     async def _images(self, sender, images):
         if not self.config.chat.save_image_locally:
             self.cache.pop(sender.cache_key, None)
+            if await self._send_forward(sender, images):
+                return
             for image in images:
                 if not await self.ctx.send.image(
                     base64.b64encode(image).decode("ascii"), sender.stream
@@ -673,6 +748,10 @@ class OverstatsPlugin(MaiBotPlugin):
         await self._prune_cache()
 
     async def _send_paths(self, sender, paths):
+        if len(paths) > 1 and self.config.chat.forward_multi_image:
+            data = [await asyncio.to_thread(path.read_bytes) for path in paths]
+            if await self._send_forward(sender, data):
+                return
         for path in paths:
             data = await asyncio.to_thread(path.read_bytes)
             sent = await self.ctx.send.image(
@@ -680,6 +759,19 @@ class OverstatsPlugin(MaiBotPlugin):
             )
             if not sent:
                 raise RuntimeError("MaiBot 图片发送失败")
+
+    async def _send_forward(self, sender, images):
+        if len(images) <= 1 or not self.config.chat.forward_multi_image:
+            return False
+        forward = getattr(self.ctx.send, "forward", None)
+        if not forward:
+            return False
+        nodes = [{"nickname": "Overstats", "segments": [{"type": "image", "content": base64.b64encode(image).decode("ascii")}]} for image in images]
+        try:
+            return bool(await forward(nodes, sender.stream))
+        except Exception:
+            logger.warning("Overstats 合并转发失败，回退逐张发送", exc_info=True)
+            return False
 
     async def _cached(self, sender):
         async with self._cache_lock:

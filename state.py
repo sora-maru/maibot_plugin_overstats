@@ -6,6 +6,8 @@ from pathlib import Path
 import asyncio
 import json
 import os
+import time
+from datetime import datetime, timedelta, timezone
 
 
 class StateStore:
@@ -40,6 +42,7 @@ class StateStore:
         ):
             if not isinstance(self.data[section], dict):
                 raise ValueError(f"Overstats state.json 的 {section} 无效")
+        self._prune()
 
     def get(self, section: str, key: str, default=None):
         return self.data[section].get(key, default)
@@ -68,6 +71,7 @@ class StateStore:
             return True
 
     async def _commit(self, updated):
+        self._prune_data(updated)
         task = asyncio.create_task(asyncio.to_thread(self._write, updated))
         try:
             await asyncio.shield(task)
@@ -84,3 +88,21 @@ class StateStore:
             json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
         )
         os.replace(temp, self.path)
+
+    def _prune(self):
+        self._prune_data(self.data)
+
+    @staticmethod
+    def _prune_data(data):
+        now = time.time()
+        cooldowns = data.get("cooldowns", {})
+        data["cooldowns"] = {
+            key: value for key, value in cooldowns.items()
+            if isinstance(value, (int, float)) and value > now
+        }
+        cutoff = (datetime.now(timezone(timedelta(hours=8))).date() - timedelta(days=2)).isoformat()
+        usage = data.get("review_usage", {})
+        data["review_usage"] = {
+            key: value for key, value in usage.items()
+            if isinstance(value, dict) and str(value.get("period", "")) >= cutoff
+        }

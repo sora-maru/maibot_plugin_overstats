@@ -27,3 +27,7 @@ python -m pytest
 ## 验证旧 SDK
 
 在独立虚拟环境安装 `maibot-plugin-sdk==2.16.0` 后，清空 `MAIBOT_TEST_SOURCE` 再运行全部测试。可与旧版 aiohttp 3.13.2 / Pydantic 2.12.4 验证，避免修改实际 MaiBot 运行环境的依赖。
+## 1.2.0 升级说明
+
+- 新增严格匹配保护、多节点诊断、WebUI 管理页、状态清理和多图合并转发。
+- 验证结果：MaiBot 1.5.0 + SDK 2.24.0：68 passed；MaiBot 1.4.10 + SDK 2.24.0：68 passed；旧版 SDK 2.16.0：59 passed、9 skipped。

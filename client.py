@@ -4,6 +4,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import base64
 import json
+import logging
 
 import aiohttp
 
@@ -88,6 +89,7 @@ class OverstatsClient:
         absolute: bool = False,
     ) -> bytes:
         url = endpoint if absolute else self.base_url + endpoint
+        request_path = urlsplit(url).path or "/"
         async with self.session.request(
             method,
             url,
@@ -108,7 +110,12 @@ class OverstatsClient:
                     or error.get("detail")
                     or f"HTTP {response.status}"
                 )
-                if response.status == 401:
+                if response.status == 404:
+                    message = f"后端未找到接口 {request_path}，请检查后端版本是否支持该接口或检查分流地址配置"
+                    logging.getLogger(__name__).warning(
+                        "Overstats 后端节点 %s 返回 404：%s", self.base_url, request_path
+                    )
+                elif response.status == 401:
                     message = "后端要求身份验证或账号密码不正确，请检查后端验证账号和密码（仅支持 HTTP Basic Auth）"
                 elif response.status == 403:
                     message = "后端拒绝访问，请检查反向代理访问权限；网页验证码或登录表单需要另外适配"

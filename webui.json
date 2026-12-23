@@ -1,0 +1,207 @@
+{
+  "schema_version": 2,
+  "required_capabilities": [
+    "declarative_basic"
+  ],
+  "pages": [
+    {
+      "id": "overstats_admin",
+      "title": "Overstats 管理",
+      "description": "查询运行状态、探测后端并维护插件数据。",
+      "icon": "chart",
+      "queries": {
+        "summary": {
+          "api": "overstats_webui_summary",
+          "version": "1"
+        },
+        "health": {
+          "api": "overstats_webui_health",
+          "version": "1"
+        },
+        "users": {
+          "api": "overstats_webui_users",
+          "version": "1",
+          "parameters": {
+            "keyword": {
+              "type": "string",
+              "required": false,
+              "max_length": 120
+            }
+          }
+        }
+      },
+      "actions": {
+        "set_maintenance": {
+          "api": "overstats_webui_set_maintenance",
+          "version": "1",
+          "parameters": {
+            "text": {
+              "type": "string",
+              "required": true,
+              "max_length": 2000
+            }
+          }
+        },
+        "close_maintenance": {
+          "api": "overstats_webui_close_maintenance",
+          "version": "1"
+        },
+        "reset_cooldown": {
+          "api": "overstats_webui_reset_cooldown",
+          "version": "1",
+          "parameters": {
+            "user": {
+              "type": "string",
+              "required": true,
+              "max_length": 120
+            }
+          },
+          "confirmation": "确认重置该用户全部 AI 冷却？",
+          "arguments": {
+            "user": {
+              "scope": "selection",
+              "source": "selected_user",
+              "field": "user"
+            }
+          }
+        },
+        "reset_review": {
+          "api": "overstats_webui_reset_review",
+          "version": "1",
+          "parameters": {
+            "user": {
+              "type": "string",
+              "required": true,
+              "max_length": 120
+            }
+          },
+          "confirmation": "确认重置该用户今日锐评次数？",
+          "arguments": {
+            "user": {
+              "scope": "selection",
+              "source": "selected_user",
+              "field": "user"
+            }
+          }
+        }
+      },
+      "content": [
+        {
+          "type": "grid",
+          "columns": 3,
+          "children": [
+            {
+              "type": "stat",
+              "label": "插件运行",
+              "value": {
+                "source": "summary",
+                "field": "enabled"
+              }
+            },
+            {
+              "type": "stat",
+              "label": "活跃查询",
+              "value": {
+                "source": "summary",
+                "field": "active"
+              }
+            },
+            {
+              "type": "stat",
+              "label": "绑定用户",
+              "value": {
+                "source": "summary",
+                "field": "bindings"
+              }
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "label": "查询池占用",
+          "value": {
+            "source": "summary",
+            "field": "pools"
+          }
+        },
+        {
+          "type": "text",
+          "label": "维护公告",
+          "value": {
+            "source": "summary",
+            "field": "maintenance"
+          }
+        },
+        {
+          "type": "text",
+          "label": "分流说明",
+          "value": {
+            "source": "summary",
+            "field": "routes"
+          }
+        },
+        {
+          "type": "table",
+          "label": "后端探测",
+          "value": {
+            "source": "health",
+            "field": "nodes"
+          },
+          "columns": [
+            {"field": "roles", "label": "节点角色"},
+            {"field": "address", "label": "节点地址"},
+            {"field": "status", "label": "状态"},
+            {"field": "detail", "label": "结果"}
+          ]
+        },
+        {
+          "type": "input",
+          "name": "keyword",
+          "label": "用户关键字筛选"
+        },
+        {
+          "type": "table",
+          "label": "绑定、冷却与锐评",
+          "value": {
+            "source": "users",
+            "field": "users"
+          },
+          "columns": [
+            {"field": "user", "label": "用户"},
+            {"field": "player", "label": "绑定玩家"},
+            {"field": "cooldown", "label": "有效冷却"},
+            {"field": "reviews", "label": "今日锐评"}
+          ],
+          "selection": "selected_user"
+        },
+        {
+          "type": "input",
+          "name": "text",
+          "label": "维护公告内容"
+        },
+        {
+          "type": "button",
+          "label": "更新维护公告",
+          "action": "set_maintenance"
+        },
+        {
+          "type": "button",
+          "label": "关闭维护模式",
+          "action": "close_maintenance"
+        },
+        {
+          "type": "button",
+          "label": "重置 AI 冷却",
+          "action": "reset_cooldown",
+          "variant": "danger"
+        },
+        {
+          "type": "button",
+          "label": "重置今日锐评次数",
+          "action": "reset_review",
+          "variant": "danger"
+        }
+      ]
+    }
+  ]
+}

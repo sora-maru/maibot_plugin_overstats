@@ -208,6 +208,11 @@ class ChatSection(PluginConfigBase):
         default=True,
         description="关闭后直接发送内存中的图片，减少磁盘写入，但新图片无法用 /获取图片 补取。",
     )
+    forward_multi_image: bool = option(
+        "多图使用合并转发",
+        default=False,
+        description="默认关闭；开启后多张图片优先通过合并转发发送，失败时自动回退逐张发送。",
+    )
 
 
 class AccessSection(PluginConfigBase):

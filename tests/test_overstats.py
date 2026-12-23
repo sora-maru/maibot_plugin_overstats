@@ -604,7 +604,9 @@ async def test_admission_and_unload_cancellation(setup):
 def test_sdk_component_metadata_and_sample_config():
     plugin = plugin_mod.create_plugin()
     entries = plugin.get_components()
-    assert {e["name"] for e in entries} == {"overstats", "overstats_shortcuts"}
+    names = {e["name"] for e in entries}
+    assert {"overstats", "overstats_shortcuts", "overstats_webui_summary", "overstats_webui_health", "overstats_webui_users", "overstats_webui_set_maintenance", "overstats_webui_close_maintenance", "overstats_webui_reset_cooldown", "overstats_webui_reset_review"} <= names
+    assert hasattr(plugin, "webui_summary") and hasattr(plugin, "webui_health")
     sample = tomllib.loads((ROOT / "config.toml.example").read_text(encoding="utf-8"))
     plugin.set_plugin_config(sample)
     assert plugin.config.backend.api_url.endswith("/api/v2")
